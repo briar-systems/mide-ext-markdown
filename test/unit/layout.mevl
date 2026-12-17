@@ -1,0 +1,66 @@
+use md.layout
+use mide.view
+use test.unit.check
+
+# rows as text, a line each
+fun text_of(rows: []view.row) str do
+    var out: str = ""
+    for r in rows do
+        for p in r.parts do
+            out = out + p.text
+        end
+        out = out + "\n"
+    end
+    ret out
+end
+
+fun at(t: str, w: num) str do
+    ret text_of(layout.render(t, w))
+end
+
+# the parts of the first row that say a text, with their look
+fun look(t: str, w: num, row: num, said: str) str do
+    var rows: []view.row = layout.render(t, w)
+    for p in rows[row].parts do
+        if p.text == said do
+            ret "{p.tone} bold {p.bold} italic {p.italic} underline {p.underline} strike {p.strike}"
+        end
+    end
+    ret "none"
+end
+
+check.eq("paragraph wraps", at("one two three four", 9), "one two\nthree\nfour\n")
+check.eq("h1 ruled", at("# Title", 8), "Title\n━━━━━━━━\n")
+check.eq("h2 ruled", at("## Sub", 4), "Sub\n────\n")
+check.eq("h3 not", at("### Low", 8), "Low\n")
+check.eq("heading tones", look("# A", 10, 1, "A") + " / " + look("### C", 10, 1, "C"), "keyword bold true italic false underline false strike false / type bold true italic false underline false strike false")
+check.eq("styles", look("**b** *i* ~~s~~", 20, 1, "b"), " bold true italic false underline false strike false")
+check.eq("italic", look("**b** *i* ~~s~~", 20, 1, "i"), " bold false italic true underline false strike false")
+check.eq("strike", look("**b** *i* ~~s~~", 20, 1, "s"), " bold false italic false underline false strike true")
+check.eq("code", look("a `x` b", 20, 1, "x"), "string bold false italic false underline false strike false")
+check.eq("link", at("[docs](u.md)", 30), "docs (u.md)\n")
+check.eq("link look", look("[docs](u.md)", 30, 1, "docs"), "function bold false italic false underline true strike false")
+check.eq("autolink shows its target once", at("<https://x.y>", 30), "https://x.y\n")
+check.eq("image", at("![logo](a/l.png)", 30), "[image: logo] a/l.png\n")
+check.eq("blocks apart", at("a\n\nb", 10), "a\n\nb\n")
+check.eq("bullets hang", at("- one two three", 9), "• one two\n  three\n")
+check.eq("numbers line up", at("9. a\n10. b", 10), " 9. a\n10. b\n")
+check.eq("nested bullets", at("- a\n  - b\n    - c\n      - d", 20), "• a\n  ◦ b\n    ▪ c\n      • d\n")
+check.eq("tasks", at("- [ ] a\n- [x] b", 20), "[ ] a\n[x] b\n")
+check.eq("loose list", at("- a\n\n- b", 10), "• a\n\n• b\n")
+check.eq("quote", at("> a b c d", 6), "│ a b\n│ c d\n")
+check.eq("quote apart", at("> a\n>\n> b", 6), "│ a\n│\n│ b\n")
+check.eq("quote in quote", at("> > a", 6), "│ │ a\n")
+check.eq("rule", at("---", 5), "─────\n")
+check.eq("rule in a quote", at("> ---", 5), "│ ───\n")
+check.eq("code", at("```\na\n  b\n```", 10), "  a\n    b\n")
+check.eq("code with a language", at("```nothing\na\n```", 10), "nothing\n  a\n")
+check.eq("code wraps", at("```\naaaa bbbb\n```", 7), "  aaaa\n  bbbb\n")
+check.eq("table", at("| a | bb |\n|---|---:|\n| ccc | d |", 20), "a   │  bb\n────┼────\nccc │   d\n")
+# no column is narrower than 3, and the widest gives way until the table fits
+check.eq("table cells wrap to fit", at("| k | v |\n|---|---|\n| a | one two three |", 12), "k   │ v     \n────┼───────\na   │ one   \n    │ two   \n    │ three \n")
+check.eq("table in a list in a quote", at("> - a\n>\n>   | k | v |\n>   |---|---|\n>   | 1 | 2 |", 20), "│ • a\n│\n│   k   │ v  \n│   ────┼────\n│   1   │ 2  \n")
+check.eq("hard break", at("a  \nb", 10), "a\nb\n")
+check.eq("comment hidden", at("<!-- x -->\na", 10), "a\n")
+check.eq("empty", at("", 10), "")
+check.eq("narrow", at("abc", 1), "a\nb\nc\n")

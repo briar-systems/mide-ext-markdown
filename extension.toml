@@ -1,7 +1,6 @@
 id      = "markdown"
 name    = "Markdown"
 version = "0.2.0"
-about   = "Markdown: coloring, the language server and format"
-mide    = "0.3.0"
-api     = 1
+about   = "Markdown: coloring, a rendered preview, the language server and format"
+mide    = "0.5.0"
 runs    = ["marksman", "prettier"]

@@ -1,0 +1,59 @@
+use md.inline
+use test.unit.check
+
+# spans as text, each with its look: *bold* /italic/ ~strike~ `code` [link] !image!
+fun shown(s: str) str do
+    var out: str = ""
+    for sp in inline.spans(s) do
+        var t: str = sp.text
+        if sp.code do
+            t = "`" + t + "`"
+        end
+        if sp.italic do
+            t = "/" + t + "/"
+        end
+        if sp.bold do
+            t = "*" + t + "*"
+        end
+        if sp.strike do
+            t = "~" + t + "~"
+        end
+        if sp.link != "" do
+            t = "[" + t + "->" + sp.link + "]"
+        end
+        if sp.image != "" do
+            t = "!" + t + "->" + sp.image + "!"
+        end
+        out = out + t
+    end
+    ret out
+end
+
+check.eq("plain", shown("just text"), "just text")
+check.eq("bold", shown("a **b** c"), "a *b* c")
+check.eq("bold underscores", shown("a __b__ c"), "a *b* c")
+check.eq("italic", shown("a *b* _c_"), "a /b/ /c/")
+check.eq("both", shown("***b***"), "*/b/*")
+# each span is shown with its own marks, so bold around italic is bold, both, bold
+check.eq("nested", shown("**a *b* c**"), "*a **/b/** c*")
+check.eq("italic holding bold", shown("*a **b***"), "/a /*/b/*")
+check.eq("strike", shown("~~gone~~ here"), "~gone~ here")
+check.eq("a lone star", shown("2 * 3 = 6"), "2 * 3 = 6")
+check.eq("a star before a blank opens nothing", shown("a* b*"), "a* b*")
+check.eq("snake_case is no emphasis", shown("snake_case_name"), "snake_case_name")
+check.eq("code", shown("run `make` now"), "run `make` now")
+check.eq("code holds marks", shown("`**x**`"), "`**x**`")
+check.eq("double backticks", shown("``a `b` c``"), "`a `b` c`")
+check.eq("unclosed backtick", shown("a ` b"), "a ` b")
+check.eq("escapes", shown("\\*not\\* \\`x\\`"), "*not* `x`")
+check.eq("link", shown("see [the docs](https://x.y/d)"), "see [the docs->https://x.y/d]")
+check.eq("link with a title", shown("[a](b.md \"t\")"), "[a->b.md]")
+check.eq("link of bold", shown("[**a** b](u)"), "[*a*->u][ b->u]")
+check.eq("autolink", shown("<https://x.y>"), "[https://x.y->https://x.y]")
+check.eq("no autolink", shown("a <b> c"), "a <b> c")
+check.eq("image", shown("![logo](img/l.png)"), "!logo->img/l.png!")
+check.eq("brackets alone", shown("[x] and [y]"), "[x] and [y]")
+check.eq("soft break", shown("a\nb"), "a b")
+check.eq("hard break", shown("a  \nb"), "a\nb")
+check.eq("hard break by backslash", shown("a\\\nb"), "a\nb")
+check.eq("flat", inline.flat(inline.spans("a **b** `c`")), "a b c")

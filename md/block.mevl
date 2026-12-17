@@ -1,0 +1,574 @@
+# the blocks of a document: headings, paragraphs, quotes, lists, code, rules and tables,
+# each holding the blocks inside it
+
+use std.parse
+use std.text
+
+# a block. which fields it uses goes by its kind
+def block as {
+    kind:     str      # "paragraph", "heading", "quote", "list", "code", "rule", "table" or "html"
+    level:    num      # a heading's, from 1
+    text:     str      # a paragraph's or a heading's text, or a code block's or html's lines
+    lang:     str      # the word after a code block's fence
+    children: []block  # a quote's blocks
+    ordered:  bool     # a list numbered, not bulleted
+    start:    num      # the number a numbered list starts at
+    loose:    bool     # a list whose items are set apart by blank lines
+    items:    []item   # a list's items
+    aligns:   []str    # a table's columns, each "left", "center" or "right"
+    head:     []str    # the text of a table's header, a cell for each column
+    rows:     [][]str  # the text of its rows
+}
+
+# an item of a list
+def item as {
+    blocks: []block
+    task:   str  # "" for no task, " " for one not done, "x" for one done
+}
+
+# a list item's marker
+def marker as {
+    ordered: bool
+    number:  num
+    mark:    str  # the bullet, or the . or ) after the number
+    content: num  # the column its content starts at, from 0
+}
+
+fun is_blank(line: str) bool do
+    ret text.trim(line) == ""
+end
+
+# the blanks a line starts with, a tab to the next stop of 4
+fun indent(line: str) num do
+    var n: num = 0
+    for c in line do
+        if c == " " do
+            n = n + 1
+        end
+        or c == "\t" do
+            n = n + 4 - n % 4
+        end
+        or do
+            brk
+        end
+    end
+    ret n
+end
+
+# a line with its leading tabs made blanks
+fun untab(line: str) str do
+    var n: num = 0
+    var i: num = 1
+    for i <= line.len and (line[i] == " " or line[i] == "\t") do
+        i = i + 1
+    end
+    if text.find(line[1..i - 1], "\t") == nil do
+        ret line
+    end
+    ret text.repeat(" ", indent(line)) + line[i..]
+end
+
+# a line with so many columns taken off its start
+fun outdent(line: str, n: num) str do
+    var k: num = 0
+    for k < n and k < line.len and line[k + 1] == " " do
+        k = k + 1
+    end
+    ret line[k + 1..]
+end
+
+# a line with its indent and its trailing blanks taken off
+fun bare(line: str) str do
+    ret text.trim(line)
+end
+
+# the fence a line opens, its marks, or ""
+fun fence(line: str) str do
+    if indent(line) > 3 do
+        ret ""
+    end
+    var b: str = bare(line)
+    if b.len < 3 or b[1] != "`" and b[1] != "~" do
+        ret ""
+    end
+    var n: num = 1
+    for n < b.len and b[n + 1] == b[1] do
+        n = n + 1
+    end
+    if n < 3 do
+        ret ""
+    end
+    # a fence of backticks has none in its word
+    if b[1] == "`" and text.find(b[n + 1..], "`") != nil do
+        ret ""
+    end
+    ret b[1..n]
+end
+
+# whether a line closes a fence: as many of its marks at least, and nothing after
+fun closes(line: str, f: str) bool do
+    if indent(line) > 3 do
+        ret false
+    end
+    var b: str = bare(line)
+    if b.len < f.len do
+        ret false
+    end
+    for c in b do
+        if c != f[1] do
+            ret false
+        end
+    end
+    ret true
+end
+
+# the level of the heading a line is, or 0
+fun heading(line: str) num do
+    if indent(line) > 3 do
+        ret 0
+    end
+    var b: str = bare(line)
+    var n: num = 0
+    for n < b.len and b[n + 1] == "#" do
+        n = n + 1
+    end
+    if n < 1 or n > 6 or n < b.len and b[n + 1] != " " do
+        ret 0
+    end
+    ret n
+end
+
+# a heading's text: its marks and any closing run of them taken off
+fun heading_text(line: str, level: num) str do
+    var t: str = text.trim(bare(line)[level + 1..])
+    var e: num = t.len
+    for e > 0 and t[e] == "#" do
+        e = e - 1
+    end
+    if e == 0 do
+        ret ""
+    end
+    if e < t.len and t[e] == " " do
+        ret text.trim(t[1..e])
+    end
+    ret t
+end
+
+# whether a line is a rule: three or more of one of - * _, blanks between
+fun is_rule(line: str) bool do
+    if indent(line) > 3 do
+        ret false
+    end
+    var b: str = text.replace(bare(line), " ", "")
+    if b.len < 3 or b[1] != "-" and b[1] != "*" and b[1] != "_" do
+        ret false
+    end
+    for c in b do
+        if c != b[1] do
+            ret false
+        end
+    end
+    ret true
+end
+
+# the level a line under a paragraph makes it a heading of: 1 for ===, 2 for ---, or 0
+fun underline(line: str) num do
+    if indent(line) > 3 do
+        ret 0
+    end
+    var b: str = bare(line)
+    if b == "" do
+        ret 0
+    end
+    for c in b do
+        if c != b[1] do
+            ret 0
+        end
+    end
+    if b[1] == "=" do
+        ret 1
+    end
+    if b[1] == "-" do
+        ret 2
+    end
+    ret 0
+end
+
+fun is_quote(line: str) bool do
+    ret indent(line) <= 3 and bare(line) != "" and bare(line)[1] == ">"
+end
+
+# a quote's line with its > and the blank after it taken off
+fun unquote(line: str) str do
+    var at: num = text.find(line, ">")
+    var r:  str = line[at + 1..]
+    if r != "" and r[1] == " " do
+        ret r[2..]
+    end
+    ret r
+end
+
+# the marker a line starts a list item with, or nil
+fun marker_of(line: str) marker do
+    var ind: num = indent(line)
+    if ind > 3 do
+        ret nil
+    end
+    var b: str = line[ind + 1..]
+    if b == "" do
+        ret nil
+    end
+    var m:    marker = nil
+    var used: num    = 0
+    if b[1] == "-" or b[1] == "+" or b[1] == "*" do
+        m    = marker{ mark: b[1] }
+        used = 1
+    end
+    or do
+        var n: num = 0
+        for n < b.len and n < 9 and b[n + 1] >= "0" and b[n + 1] <= "9" do
+            n = n + 1
+        end
+        if n == 0 or n == b.len or b[n + 1] != "." and b[n + 1] != ")" do
+            ret nil
+        end
+        m    = marker{ ordered: true, number: parse.num(b[1..n]), mark: b[n + 1] }
+        used = n + 1
+    end
+    if used < b.len and b[used + 1] != " " do
+        ret nil
+    end
+    # the content starts past the blanks after the marker, one when there are more than 4
+    var gap: num = 0
+    for used + gap < b.len and b[used + gap + 1] == " " do
+        gap = gap + 1
+    end
+    if gap > 4 or used + gap == b.len do
+        gap = 1
+    end
+    m.content = ind + used + gap
+    ret m
+end
+
+# whether a line is a table's delimiter row, as |---|:--:|
+fun is_delims(line: str) bool do
+    var b: str = bare(line)
+    if b == "" or text.find(b, "-") == nil do
+        ret false
+    end
+    for c in b do
+        if c != "|" and c != "-" and c != ":" and c != " " do
+            ret false
+        end
+    end
+    ret text.find(b, "|") != nil or text.find(b, "--") != nil
+end
+
+# a table row's cells, split at each | not escaped or in code
+fun cells(line: str) []str do
+    var b:    str   = bare(line)
+    var out:  []str = []
+    var cell: str   = ""
+    var code: bool  = false
+    var i:    num   = 1
+    if b != "" and b[1] == "|" do
+        i = 2
+    end
+    for i <= b.len do
+        var c: str = b[i]
+        if c == "\\" and i < b.len and b[i + 1] == "|" do
+            cell = cell + "|"
+            i    = i + 2
+            cnt
+        end
+        if c == "`" do
+            code = not code
+        end
+        if c == "|" and not code do
+            out.push(text.trim(cell))
+            cell = ""
+        end
+        or do
+            cell = cell + c
+        end
+        i = i + 1
+    end
+    if text.trim(cell) != "" or b == "" or b[b.len] != "|" do
+        out.push(text.trim(cell))
+    end
+    ret out
+end
+
+fun align_of(cell: str) str do
+    var c: str = text.trim(cell)
+    var l: bool = c != "" and c[1] == ":"
+    var r: bool = c != "" and c[c.len] == ":"
+    if l and r do
+        ret "center"
+    end
+    if r do
+        ret "right"
+    end
+    ret "left"
+end
+
+# whether a line starts a block that ends a paragraph before it
+fun starts(line: str) bool do
+    if fence(line) != "" or heading(line) > 0 or is_rule(line) or is_quote(line) do
+        ret true
+    end
+    var m: marker = marker_of(line)
+    # a numbered list starts in a paragraph only at 1, and an empty item never does
+    if m != nil and (not m.ordered or m.number == 1) and m.content < untab(line).len do
+        ret true
+    end
+    ret text.starts(bare(line), "<!--")
+end
+
+# the lines of a text, each with its line's end and leading tabs taken off
+fun lines(t: str) []str do
+    var out: []str = []
+    for l in text.split(t, "\n") do
+        if l != "" and l[l.len] == "\r" do
+            l = l[1..l.len - 1]
+        end
+        out.push(untab(l))
+    end
+    ret out
+end
+
+# a parse under way: the lines and where it is in them
+def reader as {
+    lines: []str
+    at:    num
+    out:   []block
+    para:  []str
+}
+
+fun flush(r: reader) do
+    if r.para.len > 0 do
+        r.out.push(block{ kind: "paragraph", text: text.trim(text.join(r.para, "\n")) })
+        r.para = []
+    end
+end
+
+fun code_block(r: reader, f: str, info: str) do
+    var body: []str = []
+    var ind:  num   = indent(r.lines[r.at])
+    r.at = r.at + 1
+    for r.at <= r.lines.len and not closes(r.lines[r.at], f) do
+        body.push(outdent(r.lines[r.at], ind))
+        r.at = r.at + 1
+    end
+    r.at = r.at + 1
+    var lang: str = text.trim(info)
+    var sp:   num = text.find(lang, " ")
+    if sp != nil do
+        lang = lang[1..sp - 1]
+    end
+    r.out.push(block{ kind: "code", text: text.join(body, "\n"), lang: lang })
+end
+
+fun indented_code(r: reader) do
+    var body: []str = []
+    for r.at <= r.lines.len and (indent(r.lines[r.at]) >= 4 or is_blank(r.lines[r.at])) do
+        body.push(outdent(r.lines[r.at], 4))
+        r.at = r.at + 1
+    end
+    for body.len > 0 and is_blank(body[body.len]) do
+        body.pop()
+    end
+    r.out.push(block{ kind: "code", text: text.join(body, "\n") })
+end
+
+fun quote(r: reader) do
+    var inner: []str = []
+    var lazy:  bool  = false
+    for r.at <= r.lines.len do
+        var l: str = r.lines[r.at]
+        if is_quote(l) do
+            var u: str = unquote(l)
+            inner.push(u)
+            lazy = not is_blank(u) and fence(u) == ""
+        end
+        # a line of a paragraph that runs on without its > is still in the quote
+        or lazy and not is_blank(l) and not starts(l) do
+            inner.push(l)
+        end
+        or do
+            brk
+        end
+        r.at = r.at + 1
+    end
+    r.out.push(block{ kind: "quote", children: blocks(inner) })
+end
+
+fun list(r: reader, first: marker) do
+    var b:     block = block{ kind: "list", ordered: first.ordered, start: first.number }
+    var blank: bool  = false
+    for r.at <= r.lines.len do
+        var m: marker = marker_of(r.lines[r.at])
+        if m == nil or m.ordered != first.ordered or m.mark != first.mark do
+            brk
+        end
+        if blank do
+            b.loose = true
+        end
+        var body: []str = [r.lines[r.at][m.content + 1..]]
+        var gap:  bool  = false
+        blank   = false
+        r.at = r.at + 1
+        for r.at <= r.lines.len do
+            var l: str = r.lines[r.at]
+            if is_blank(l) do
+                gap = true
+                body.push("")
+            end
+            or indent(l) >= m.content do
+                if gap do
+                    b.loose = true
+                end
+                gap = false
+                body.push(outdent(l, m.content))
+            end
+            # a line of its paragraph runs on, but any item's marker starts the next
+            or not gap and not starts(l) and marker_of(l) == nil do
+                body.push(l)
+            end
+            or do
+                brk
+            end
+            r.at = r.at + 1
+        end
+        # the blanks after an item set it apart from the next
+        for body.len > 0 and is_blank(body[body.len]) do
+            body.pop()
+            blank = true
+        end
+        var it: item = item{}
+        var t:  str  = body[1]
+        if t.len >= 3 and t[1] == "[" and t[3] == "]" and (t[2] == " " or t[2] == "x" or t[2] == "X") and (t.len == 3 or t[4] == " ") do
+            it.task = text.lower(t[2])
+            body[1] = t[5..]
+        end
+        it.blocks = blocks(body)
+        b.items.push(it)
+    end
+    r.out.push(b)
+end
+
+fun table(r: reader) do
+    var b: block = block{ kind: "table", head: cells(r.lines[r.at]) }
+    for c in cells(r.lines[r.at + 1]) do
+        b.aligns.push(align_of(c))
+    end
+    r.at = r.at + 2
+    for r.at <= r.lines.len and not is_blank(r.lines[r.at]) and text.find(r.lines[r.at], "|") != nil do
+        b.rows.push(cells(r.lines[r.at]))
+        r.at = r.at + 1
+    end
+    r.out.push(b)
+end
+
+# a comment is not shown, and other html is shown as it is written
+fun html(r: reader) do
+    var l: str = r.lines[r.at]
+    if text.starts(bare(l), "<!--") do
+        for r.at <= r.lines.len and text.find(r.lines[r.at], "-->") == nil do
+            r.at = r.at + 1
+        end
+        r.at = r.at + 1
+        ret
+    end
+    var body: []str = []
+    for r.at <= r.lines.len and not is_blank(r.lines[r.at]) do
+        body.push(r.lines[r.at])
+        r.at = r.at + 1
+    end
+    r.out.push(block{ kind: "html", text: text.join(body, "\n") })
+end
+
+fun is_html(line: str) bool do
+    var b: str = bare(line)
+    if b.len < 2 or b[1] != "<" or indent(line) > 3 do
+        ret false
+    end
+    # an address in <> is a link, not html
+    var e: num = text.find(b, ">")
+    if e != nil and (text.find(b[1..e], ":") != nil or text.find(b[1..e], "@") != nil) do
+        ret false
+    end
+    ret text.starts(b, "<!--") or b[2] == "/" or text.lower(b[2]) >= "a" and text.lower(b[2]) <= "z"
+end
+
+# the blocks of lines
+fun blocks(ls: []str) []block do
+    var r: reader = reader{ lines: ls, at: 1 }
+    for r.at <= ls.len do
+        var l: str = ls[r.at]
+        if is_blank(l) do
+            flush(r)
+            r.at = r.at + 1
+            cnt
+        end
+        if indent(l) >= 4 and r.para.len == 0 do
+            indented_code(r)
+            cnt
+        end
+        var f: str = fence(l)
+        if f != "" do
+            flush(r)
+            code_block(r, f, bare(l)[f.len + 1..])
+            cnt
+        end
+        var h: num = heading(l)
+        if h > 0 do
+            flush(r)
+            r.out.push(block{ kind: "heading", level: h, text: heading_text(l, h) })
+            r.at = r.at + 1
+            cnt
+        end
+        var u: num = underline(l)
+        if u > 0 and r.para.len > 0 do
+            r.out.push(block{ kind: "heading", level: u, text: text.trim(text.join(r.para, "\n")) })
+            r.para = []
+            r.at   = r.at + 1
+            cnt
+        end
+        if is_rule(l) do
+            flush(r)
+            r.out.push(block{ kind: "rule" })
+            r.at = r.at + 1
+            cnt
+        end
+        if is_quote(l) do
+            flush(r)
+            quote(r)
+            cnt
+        end
+        var m: marker = marker_of(l)
+        if m != nil and (r.para.len == 0 or starts(l)) do
+            flush(r)
+            list(r, m)
+            cnt
+        end
+        if is_html(l) and r.para.len == 0 do
+            html(r)
+            cnt
+        end
+        if r.para.len == 0 and r.at < ls.len and text.find(l, "|") != nil and is_delims(ls[r.at + 1]) do
+            table(r)
+            cnt
+        end
+        # the blanks before a line go, and two after it stay to break the line there
+        r.para.push(outdent(l, indent(l)))
+        r.at = r.at + 1
+    end
+    flush(r)
+    ret r.out
+end
+
+# the blocks of a document's text
+fun document(t: str) []block do
+    ret blocks(lines(t))
+end

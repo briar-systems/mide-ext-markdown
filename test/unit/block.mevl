@@ -1,0 +1,64 @@
+use md.block
+use test.unit.check
+
+# blocks as one line each, those inside after a > and set in
+fun shown(bs: []block.block, lead: str) str do
+    var out: str = ""
+    for b in bs do
+        if b.kind == "paragraph" or b.kind == "html" do
+            out = out + lead + b.kind + " " + b.text + "\n"
+        end
+        or b.kind == "heading" do
+            out = out + lead + "h{b.level} " + b.text + "\n"
+        end
+        or b.kind == "code" do
+            out = out + lead + "code {b.lang}: " + b.text + "\n"
+        end
+        or b.kind == "rule" do
+            out = out + lead + "rule\n"
+        end
+        or b.kind == "quote" do
+            out = out + lead + "quote\n" + shown(b.children, lead + "> ")
+        end
+        or b.kind == "list" do
+            out = out + lead + "list ordered {b.ordered} start {b.start} loose {b.loose}\n"
+            for it in b.items do
+                out = out + lead + "- task '{it.task}'\n" + shown(it.blocks, lead + "  ")
+            end
+        end
+        or b.kind == "table" do
+            out = out + lead + "table {b.aligns} {b.head} {b.rows}\n"
+        end
+    end
+    ret out
+end
+
+fun doc(t: str) str do
+    ret shown(block.document(t), "")
+end
+
+check.eq("paragraphs", doc("a\nb\n\nc"), "paragraph a\nb\nparagraph c\n")
+check.eq("headings", doc("# One #\n## Two\n####### seven\n#nope"), "h1 One\nh2 Two\nparagraph ####### seven\n#nope\n")
+check.eq("setext", doc("Big\n===\nSmall\n---"), "h1 Big\nh2 Small\n")
+check.eq("rules", doc("---\n* * *\n___"), "rule\nrule\nrule\n")
+check.eq("fence", doc("```rust x\nfn a() \{}\n\n```\nafter"), "code rust: fn a() \{}\n\nparagraph after\n")
+check.eq("longer fence holds shorter", doc("````\n```\nin\n```\n````"), "code : ```\nin\n```\n")
+check.eq("tilde fence", doc("~~~\na\n~~~"), "code : a\n")
+check.eq("unclosed fence runs to the end", doc("```\na\nb"), "code : a\nb\n")
+check.eq("indented code", doc("    a\n      b\n\nc"), "code : a\n  b\nparagraph c\n")
+check.eq("quote", doc("> a\nlazy\n> # h"), "quote\n> paragraph a\nlazy\n> h1 h\n")
+check.eq("bullets", doc("- a\n- b\n\nafter"), "list ordered false start 0 loose false\n- task ''\n  paragraph a\n- task ''\n  paragraph b\nparagraph after\n")
+check.eq("numbers", doc("3. a\n4. b"), "list ordered true start 3 loose false\n- task ''\n  paragraph a\n- task ''\n  paragraph b\n")
+check.eq("loose", doc("- a\n\n- b"), "list ordered false start 0 loose true\n- task ''\n  paragraph a\n- task ''\n  paragraph b\n")
+check.eq("nested", doc("- a\n  - b\n    c\n- d"), "list ordered false start 0 loose false\n- task ''\n  paragraph a\n  list ordered false start 0 loose false\n  - task ''\n    paragraph b\nc\n- task ''\n  paragraph d\n")
+check.eq("tasks", doc("- [ ] a\n- [x] b\n- [X]\n- [y] c"), "list ordered false start 0 loose false\n- task ' '\n  paragraph a\n- task 'x'\n  paragraph b\n- task 'x'\n- task ''\n  paragraph [y] c\n")
+check.eq("another bullet is another list", doc("- a\n+ b"), "list ordered false start 0 loose false\n- task ''\n  paragraph a\nlist ordered false start 0 loose false\n- task ''\n  paragraph b\n")
+check.eq("a number not 1 runs on a paragraph", doc("a\n2. b"), "paragraph a\n2. b\n")
+check.eq("table", doc("| a | b |\n|:--|--:|\n| 1 | 2 |\n| x \\| y | `c|d` |\nafter"), "table [\"left\", \"right\"] [\"a\", \"b\"] [[\"1\", \"2\"], [\"x | y\", \"`c|d`\"]]\nparagraph after\n")
+check.eq("table without outer pipes", doc("a | b\n--- | :-:\n1 | 2"), "table [\"left\", \"center\"] [\"a\", \"b\"] [[\"1\", \"2\"]]\n")
+check.eq("comment", doc("<!-- a\nb -->\nc"), "paragraph c\n")
+check.eq("html", doc("<div>\nx\n</div>"), "html <div>\nx\n</div>\n")
+check.eq("quote holding a list holding a table", doc("> - a\n>\n>   | k | v |\n>   |---|---|\n>   | 1 | 2 |"), "quote\n> list ordered false start 0 loose true\n> - task ''\n>   paragraph a\n>   table [\"left\", \"left\"] [\"k\", \"v\"] [[\"1\", \"2\"]]\n")
+check.eq("a tab indents code", doc("\tcode\n \tmore\n\t\tdeeper"), "code : code\nmore\n    deeper\n")
+check.eq("autolink is no html", doc("<https://x.y>"), "paragraph <https://x.y>\n")
+check.eq("empty", doc(""), "")

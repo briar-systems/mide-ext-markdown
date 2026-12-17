@@ -1,0 +1,8 @@
+# every unit test: mide ext run test/unit/all.mevl
+
+use test.unit.check
+use test.unit.inline
+use test.unit.block
+use test.unit.layout
+
+check.done()
