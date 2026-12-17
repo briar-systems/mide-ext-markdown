@@ -1,5 +1,14 @@
+# markdown: its coloring, its tools, and a preview of a document set as a page is. the
+# preview's parsing and layout are in md/, tested with mide ext run test/unit/all.mevl
+
+use md.layout
+use mide.command
+use mide.editor
+use mide.event
 use mide.language
 use mide.setting
+use mide.view
+use std.text
 
 setting.add(setting.spec{key: "server", kind: "list", about: "the language server's command line, empty for none", list: ["marksman", "server"], mine: true})
 setting.add(setting.spec{key: "formatter", kind: "list", about: "the formatter's command line, the file read on its input, empty for none", list: ["prettier", "--stdin-filepath", '{file}'], mine: true})
@@ -35,3 +44,75 @@ language.add(language.spec{
     server: language.server{run: ['{server}']},
     format: language.tool{run: ['{formatter}']},
 })
+
+# a document shown in a preview
+def preview as {
+    name: str  # the view's
+    path: str  # the document's
+}
+
+# every preview open, by its view's name
+var previews: rec = {}
+var made:     num = 0
+
+fun leaf(path: str) str do
+    var names: []str = text.split(path, "/")
+    ret names[names.len]
+end
+
+fun is_markdown(path: str) bool do
+    var p: str = text.lower(path)
+    ret text.ends(p, ".md") or text.ends(p, ".markdown")
+end
+
+# set a preview's document at the view's width, once it has one
+fun draw(p: preview) do
+    var w: num = view.width(p.name)
+    if w > 0 do
+        view.rows(p.name, layout.render(editor.text(p.path), w))
+    end
+end
+
+fun open_preview() do
+    var path: str = editor.file()
+    if path == "" or not is_markdown(path) do
+        editor.warn("the document being worked on is not Markdown")
+        ret
+    end
+    for name, x in previews do
+        var had: preview = x
+        if had.path == path do
+            view.show(had.name, false)
+            ret
+        end
+    end
+    made = made + 1
+    var p: preview = preview{ name: "markdown.preview.{made}", path: path }
+    previews[p.name] = p
+    view.add(view.spec{
+        name: p.name,
+        title: "Preview {leaf(path)}",
+        side: "beside",
+        empty: "the document is empty",
+        resized: fun(w: num) do
+            draw(p)
+        end,
+    })
+    view.show(p.name, false)
+    draw(p)
+end
+
+command.add(command.spec{ name: "markdown.preview", title: "Markdown: Preview", run: open_preview })
+
+# a preview follows its document as it is edited
+event.on("change", fun(path: str) do
+    for name, x in previews do
+        var p: preview = x
+        if p.path == path do
+            draw(p)
+        end
+    end
+end)
+event.on("closed", fun(name: str) do
+    previews[name] = nil
+end)

@@ -1,0 +1,394 @@
+# the text inside a block: emphasis, code, links and images, read into spans of one look
+
+use std.text
+
+# a run of text in one look
+def span as {
+    text:   str
+    bold:   bool
+    italic: bool
+    strike: bool
+    code:   bool  # inline code
+    link:   str   # the target of a link it is the text of
+    image:  str   # the path of an image it is the alt text of
+}
+
+# how the text being read is set: a span's look without its text
+def look as {
+    bold:   bool
+    italic: bool
+    strike: bool
+    link:   str
+}
+
+var PUNCT: str = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`\{|}~"
+
+fun is_punct(c: str) bool do
+    ret c != "" and text.find(PUNCT, c) != nil
+end
+
+fun is_blank(c: str) bool do
+    ret c == "" or c == " " or c == "\t" or c == "\n"
+end
+
+fun is_word(c: str) bool do
+    ret not is_blank(c) and not is_punct(c)
+end
+
+fun put(out: []span, t: str, l: look) do
+    if t == "" do
+        ret
+    end
+    # text in one look runs on in the span before it
+    if out.len > 0 do
+        var last: span = out[out.len]
+        if not last.code and last.image == "" and last.bold == l.bold and last.italic == l.italic and last.strike == l.strike and last.link == l.link do
+            last.text = last.text + t
+            ret
+        end
+    end
+    out.push(span{ text: t, bold: l.bold, italic: l.italic, strike: l.strike, link: l.link })
+end
+
+# the run of one character from a place
+fun run_of(s: str, at: num) num do
+    var c: str = s[at]
+    var n: num = 0
+    for at + n <= s.len and s[at + n] == c do
+        n = n + 1
+    end
+    ret n
+end
+
+# where a code span opened by a run of backticks at a place closes, the first of the
+# closing run, or nil
+fun code_close(s: str, at: num, n: num) num do
+    var i: num = at + n
+    for i <= s.len do
+        if s[i] == "`" do
+            var k: num = run_of(s, i)
+            if k == n do
+                ret i
+            end
+            i = i + k
+        end
+        or do
+            i = i + 1
+        end
+    end
+    ret nil
+end
+
+# the place of the bracket that closes one opened at a place, brackets nested and code
+# skipped, or nil
+fun bracket_close(s: str, at: num) num do
+    var depth: num = 0
+    var i:     num = at
+    for i <= s.len do
+        var c: str = s[i]
+        if c == "\\" do
+            i = i + 2
+            cnt
+        end
+        if c == "`" do
+            var n: num = run_of(s, i)
+            var e: num = code_close(s, i, n)
+            if e != nil do
+                i = e + n
+                cnt
+            end
+            i = i + n
+            cnt
+        end
+        if c == "[" do
+            depth = depth + 1
+        end
+        or c == "]" do
+            depth = depth - 1
+            if depth == 0 do
+                ret i
+            end
+        end
+        i = i + 1
+    end
+    ret nil
+end
+
+# a link's destination after its text: (target "title"), the place past it, or nil
+def dest as {
+    target: str
+    past:   num
+}
+
+fun dest_at(s: str, at: num) dest do
+    if at > s.len or s[at] != "(" do
+        ret nil
+    end
+    var i: num = at + 1
+    for i <= s.len and s[i] == " " do
+        i = i + 1
+    end
+    var target: str = ""
+    if i <= s.len and s[i] == "<" do
+        var e: num = text.find(s, ">", i)
+        if e == nil do
+            ret nil
+        end
+        target = s[i + 1..e - 1]
+        i = e + 1
+    end
+    or do
+        var depth: num = 0
+        var from:  num = i
+        for i <= s.len do
+            var c: str = s[i]
+            if c == " " or c == ")" and depth == 0 do
+                brk
+            end
+            if c == "(" do
+                depth = depth + 1
+            end
+            or c == ")" do
+                depth = depth - 1
+            end
+            i = i + 1
+        end
+        target = s[from..i - 1]
+    end
+    # a title is read past and not shown
+    for i <= s.len and s[i] != ")" do
+        if s[i] == "\"" or s[i] == "'" do
+            var e: num = text.find(s, s[i], i + 1)
+            if e == nil do
+                ret nil
+            end
+            i = e + 1
+        end
+        or do
+            i = i + 1
+        end
+    end
+    if i > s.len do
+        ret nil
+    end
+    ret dest{ target: target, past: i + 1 }
+end
+
+# where a run of a delimiter opened at a place closes it, or nil: a closing run as long,
+# not after a blank, and for _ not inside a word
+fun delim_close(s: str, at: num, d: str) num do
+    var n: num = d.len
+    var i: num = at + n
+    for i + n - 1 <= s.len do
+        var c: str = s[i]
+        if c == "\\" do
+            i = i + 2
+            cnt
+        end
+        if c == "`" do
+            var k: num = run_of(s, i)
+            var e: num = code_close(s, i, k)
+            if e != nil do
+                i = e + k
+                cnt
+            end
+            i = i + k
+            cnt
+        end
+        if c == "[" do
+            var e: num = bracket_close(s, i)
+            if e != nil do
+                i = e + 1
+                cnt
+            end
+        end
+        if c == d[1] do
+            var k: num = run_of(s, i)
+            # a run of the same mark as long, or the inner part of a longer one that holds
+            # this and another inside it, as ***both*** does
+            if i > at + n and not is_blank(s[i - 1]) and (k == n or k == 3 and n < 3) do
+                var after: str = ""
+                if i + k <= s.len do
+                    after = s[i + k]
+                end
+                if d[1] != "_" or not is_word(after) do
+                    # the inner marks close what opened inside, so the outer close last
+                    ret i + k - n
+                end
+            end
+            i = i + k
+            cnt
+        end
+        i = i + 1
+    end
+    ret nil
+end
+
+# whether a run of a delimiter at a place opens: not before a blank, and for _ not inside
+# a word
+fun opens(s: str, at: num, n: num) bool do
+    if at + n > s.len or is_blank(s[at + n]) do
+        ret false
+    end
+    if s[at] == "_" and at > 1 and is_word(s[at - 1]) do
+        ret false
+    end
+    ret true
+end
+
+# whether a text is an address a link may take as it stands, in <>
+fun is_auto(t: str) bool do
+    ret text.find(t, " ") == nil and (text.starts(t, "http://") or text.starts(t, "https://") or text.starts(t, "mailto:") or text.find(t, "@") != nil)
+end
+
+# read text into spans, each in the look it is set in
+fun read(s: str, l: look, out: []span) do
+    var plain: str = ""
+    var i:     num = 1
+    for i <= s.len do
+        var c: str = s[i]
+        if c == "\\" and i < s.len and is_punct(s[i + 1]) do
+            plain = plain + s[i + 1]
+            i     = i + 2
+            cnt
+        end
+        # a hard line break: two blanks or a backslash before a line's end
+        if c == "\\" and i < s.len and s[i + 1] == "\n" do
+            plain = plain + "\n"
+            i     = i + 2
+            cnt
+        end
+        if c == "\n" do
+            if plain.len >= 2 and text.ends(plain, "  ") do
+                plain = text.trim(plain) + "\n"
+                if plain == "\n" do
+                    plain = ""
+                end
+            end
+            or do
+                plain = plain + " "
+            end
+            i = i + 1
+            cnt
+        end
+        if c == "`" do
+            var n: num = run_of(s, i)
+            var e: num = code_close(s, i, n)
+            if e != nil do
+                put(out, plain, l)
+                plain = ""
+                var code: str = text.replace(s[i + n..e - 1], "\n", " ")
+                # one blank either side is taken off code that starts and ends with one
+                if code.len > 2 and code[1] == " " and code[code.len] == " " and text.trim(code) != "" do
+                    code = code[2..code.len - 1]
+                end
+                out.push(span{ text: code, code: true, link: l.link })
+                i = e + n
+                cnt
+            end
+            plain = plain + s[i..i + n - 1]
+            i     = i + n
+            cnt
+        end
+        if c == "!" and i < s.len and s[i + 1] == "[" do
+            var e: num = bracket_close(s, i + 1)
+            if e != nil do
+                var d: dest = dest_at(s, e + 1)
+                if d != nil do
+                    put(out, plain, l)
+                    plain = ""
+                    out.push(span{ text: s[i + 2..e - 1], image: d.target, link: l.link })
+                    i = d.past
+                    cnt
+                end
+            end
+        end
+        if c == "[" and l.link == "" do
+            var e: num = bracket_close(s, i)
+            if e != nil do
+                var d: dest = dest_at(s, e + 1)
+                if d != nil do
+                    put(out, plain, l)
+                    plain = ""
+                    var inner: look = look{ bold: l.bold, italic: l.italic, strike: l.strike, link: d.target }
+                    if e == i + 1 do
+                        put(out, d.target, inner)
+                    end
+                    read(s[i + 1..e - 1], inner, out)
+                    i = d.past
+                    cnt
+                end
+            end
+        end
+        if c == "<" and l.link == "" do
+            var e: num = text.find(s, ">", i)
+            if e != nil and is_auto(s[i + 1..e - 1]) do
+                put(out, plain, l)
+                plain = ""
+                var t: str = s[i + 1..e - 1]
+                put(out, t, look{ bold: l.bold, italic: l.italic, strike: l.strike, link: t })
+                i = e + 1
+                cnt
+            end
+        end
+        if c == "*" or c == "_" or c == "~" do
+            var n: num = run_of(s, i)
+            var d: str = ""
+            if c == "~" and n == 2 do
+                d = "~~"
+            end
+            or c != "~" and n >= 3 do
+                d = c + c + c
+            end
+            or c != "~" do
+                d = s[i..i + n - 1]
+            end
+            if d != "" and opens(s, i, d.len) do
+                var e: num = delim_close(s, i, d)
+                if e != nil do
+                    put(out, plain, l)
+                    plain = ""
+                    var inner: look = look{ bold: l.bold, italic: l.italic, strike: l.strike, link: l.link }
+                    if d == "~~" do
+                        inner.strike = true
+                    end
+                    or d.len == 1 do
+                        inner.italic = true
+                    end
+                    or d.len == 2 do
+                        inner.bold = true
+                    end
+                    or do
+                        inner.bold   = true
+                        inner.italic = true
+                    end
+                    read(s[i + d.len..e - 1], inner, out)
+                    i = e + d.len
+                    cnt
+                end
+            end
+            plain = plain + s[i..i + n - 1]
+            i     = i + n
+            cnt
+        end
+        plain = plain + c
+        i     = i + 1
+    end
+    put(out, plain, l)
+end
+
+# the spans a block's text reads as
+fun spans(s: str) []span do
+    var out: []span = []
+    read(s, look{}, out)
+    ret out
+end
+
+# the text of spans one after another
+fun flat(ss: []span) str do
+    var out: str = ""
+    for sp in ss do
+        out = out + sp.text
+    end
+    ret out
+end

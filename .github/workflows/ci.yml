@@ -1,7 +1,7 @@
 name: CI
 
 # the extension loads in a released editor, its program compiled against that editor's
-# declarations, and it colors its samples as their .paint files say
+# declarations, it colors its samples as their .paint files say, and its tests pass
 
 on:
   pull_request:
@@ -17,7 +17,7 @@ concurrency:
 
 env:
   # the release the extension is checked with
-  MIDE_VERSION: 0.3.0
+  MIDE_VERSION: 0.5.0
 
 jobs:
   check:
@@ -48,7 +48,7 @@ jobs:
         run: |
           bad=0
           for sample in "$ID"/test/* "$ID"/test/.[!.]*; do
-            case "$sample" in *.paint) continue ;; esac
+            case "$sample" in *.paint|*.test|*.out) continue ;; esac
             [ -f "$sample" ] || continue
             if [ ! -f "$sample.paint" ]; then
               echo "::error::$sample has no .paint to compare with"; bad=1; continue
@@ -56,6 +56,10 @@ jobs:
             mide ext paint "$ID" "$sample" | diff -u "$sample.paint" - || bad=1
           done
           exit $bad
+      - name: does what its tests say
+        run: mide ext test "$ID"
+      - name: its program's own tests pass
+        run: mide ext run "$ID/test/unit/all.mevl"
 
   # the one check the main branch requires
   gate:

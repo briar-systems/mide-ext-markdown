@@ -1,0 +1,433 @@
+# blocks set as rows of a view at a width: each block led by what holds it, a quote's bar
+# or a list's bullet, so blocks set inside one another to any depth line up
+
+use md.block
+use md.inline
+use mide.view
+use std.text
+
+# the tone of a heading of each level
+var HEADINGS: []str = ["keyword", "function", "type", "string", "number", "comment"]
+
+# a list's bullets, by how deep it is
+var BULLETS: []str = ["•", "◦", "▪"]
+
+var BAR:  str = "│ "
+var CODE: str = "  "  # what a code block is set in by
+
+# where blocks are set: the lead of their first line, of every line after, and the width
+def place as {
+    first: []view.part
+    rest:  []view.part
+    width: num
+    depth: num  # how many lists hold it
+}
+
+fun part(t: str, tone: str = "") view.part do
+    ret view.part{ text: t, tone: tone }
+end
+
+# two leads one after the other
+fun join(a: []view.part, b: []view.part) []view.part do
+    var out: []view.part = []
+    for p in a do
+        out.push(p)
+    end
+    for p in b do
+        out.push(p)
+    end
+    ret out
+end
+
+# a lead with the blanks at its end taken off, for a line that holds nothing else
+fun trimmed(lead: []view.part) []view.part do
+    var out: []view.part = join(lead, [])
+    for out.len > 0 do
+        var last: view.part = out[out.len]
+        var t:    str       = last.text
+        for t != "" and t[t.len] == " " do
+            t = t[1..t.len - 1]
+        end
+        if t != "" do
+            out[out.len] = view.part{ text: t, tone: last.tone, bold: last.bold, italic: last.italic, dim: last.dim }
+            brk
+        end
+        out.pop()
+    end
+    ret out
+end
+
+# the cells the leads of a place take, the wider of its first line's and the rest's
+fun led(at: place) num do
+    var a: num = 0
+    var b: num = 0
+    for p in at.first do
+        a = a + view.measure(p.text)
+    end
+    for p in at.rest do
+        b = b + view.measure(p.text)
+    end
+    if a > b do
+        ret a
+    end
+    ret b
+end
+
+# the parts spans are drawn as: a link's text underlined with its target after it, dimmer,
+# and an image as its alt text and its path
+fun parts(ss: []inline.span) []view.part do
+    var out: []view.part = []
+    var i:   num         = 1
+    for i <= ss.len do
+        var s: inline.span = ss[i]
+        if s.image != "" do
+            var alt: str = s.text
+            if alt == "" do
+                alt = "image"
+            end
+            out.push(view.part{ text: "[image: ", tone: "attribute" })
+            out.push(view.part{ text: alt, tone: "attribute", italic: true })
+            out.push(view.part{ text: "] ", tone: "attribute" })
+            out.push(view.part{ text: s.image, tone: "muted" })
+        end
+        or s.code do
+            out.push(view.part{ text: s.text, tone: "string" })
+        end
+        or s.link != "" do
+            out.push(view.part{ text: s.text, tone: "function", underline: true, bold: s.bold, italic: s.italic, strike: s.strike })
+        end
+        or do
+            out.push(view.part{ text: s.text, bold: s.bold, italic: s.italic, strike: s.strike })
+        end
+        # a link's target follows its text, unless the text is the target
+        var next: str = ""
+        if i < ss.len do
+            next = ss[i + 1].link
+        end
+        if s.link != "" and next != s.link do
+            var shown: str = ""
+            var k:     num = i
+            for k >= 1 and ss[k].link == s.link do
+                shown = ss[k].text + shown
+                k     = k - 1
+            end
+            if shown != s.link do
+                out.push(view.part{ text: " (" + s.link + ")", tone: "muted" })
+            end
+        end
+        i = i + 1
+    end
+    ret out
+end
+
+# lines of parts as rows
+fun rows(lines: [][]view.part, out: []view.row) do
+    for l in lines do
+        out.push(view.row{ parts: l })
+    end
+end
+
+fun room(w: num) num do
+    if w < 1 do
+        ret 1
+    end
+    ret w
+end
+
+fun heading(b: block.block, at: place, out: []view.row) do
+    var tone: str         = HEADINGS[b.level]
+    var ps:   []view.part = []
+    for p in parts(inline.spans(b.text)) do
+        if p.tone == "" or p.tone == "function" do
+            p.tone = tone
+        end
+        p.bold = true
+        ps.push(p)
+    end
+    rows(view.wrap(ps, room(at.width), at.first, at.rest), out)
+    # the two highest have a rule under them
+    if b.level <= 2 do
+        var mark: str = "━"
+        if b.level == 2 do
+            mark = "─"
+        end
+        out.push(view.row{ parts: join(at.rest, [part(text.repeat(mark, room(at.width - led(at))), tone)]) })
+    end
+end
+
+fun code(b: block.block, at: place, out: []view.row) do
+    var first: []view.part = join(at.first, [part(CODE)])
+    var rest:  []view.part = join(at.rest, [part(CODE)])
+    if b.lang != "" do
+        out.push(view.row{ parts: join(at.first, [view.part{ text: b.lang, tone: "muted", italic: true }]) })
+        first = rest
+    end
+    for line in view.color(b.text, b.lang) do
+        rows(view.wrap(line, room(at.width), first, rest), out)
+        first = rest
+    end
+end
+
+fun quote(b: block.block, at: place, out: []view.row) do
+    var bar: []view.part = [part(BAR, "muted")]
+    blocks(b.children, place{ first: join(at.first, bar), rest: join(at.rest, bar), width: at.width, depth: at.depth }, false, out)
+end
+
+# the marker of each item of a list, all as wide as the widest
+fun markers(b: block.block, depth: num) []str do
+    var out: []str = []
+    if not b.ordered do
+        for it in b.items do
+            out.push(BULLETS[depth % BULLETS.len + 1])
+        end
+        ret out
+    end
+    var last: str = "{b.start + b.items.len - 1}."
+    for k, it in b.items do
+        var n: str = "{b.start + k - 1}."
+        out.push(text.repeat(" ", last.len - n.len) + n)
+    end
+    ret out
+end
+
+fun list(b: block.block, at: place, out: []view.row) do
+    var marks: []str = markers(b, at.depth)
+    for k, it in b.items do
+        var lead: []view.part = at.rest
+        if k == 1 do
+            lead = at.first
+        end
+        if k > 1 and b.loose do
+            out.push(view.row{ parts: trimmed(at.rest) })
+        end
+        # a task's box stands in place of its bullet
+        var mark: []view.part = [part(marks[k] + " ", "muted")]
+        if it.task == "x" and not b.ordered do
+            mark = [part("[x] ", "added")]
+        end
+        or it.task != "" and not b.ordered do
+            mark = [part("[ ] ", "muted")]
+        end
+        or it.task == "x" do
+            mark.push(part("[x] ", "added"))
+        end
+        or it.task != "" do
+            mark.push(part("[ ] ", "muted"))
+        end
+        var hang: num = 0
+        for p in mark do
+            hang = hang + view.measure(p.text)
+        end
+        var inner: place = place{ first: join(lead, mark), rest: join(at.rest, [part(text.repeat(" ", hang))]), width: at.width, depth: at.depth + 1 }
+        if it.blocks.len == 0 do
+            out.push(view.row{ parts: trimmed(inner.first) })
+        end
+        blocks(it.blocks, inner, not b.loose, out)
+    end
+end
+
+fun rule(at: place, out: []view.row) do
+    out.push(view.row{ parts: join(at.first, [part(text.repeat("─", room(at.width - led(at))), "muted")]) })
+end
+
+# a cell's parts set in a column's width, each line padded to it by its alignment
+fun cell_lines(ps: []view.part, width: num, align: str) [][]view.part do
+    var out: [][]view.part = []
+    for line in view.wrap(ps, width) do
+        var used: num = 0
+        for p in line do
+            used = used + view.measure(p.text)
+        end
+        var pad:  num = width - used
+        var left: num = 0
+        if align == "right" do
+            left = pad
+        end
+        or align == "center" do
+            left = pad // 2
+        end
+        var l: []view.part = []
+        if left > 0 do
+            l.push(part(text.repeat(" ", left)))
+        end
+        for p in line do
+            l.push(p)
+        end
+        if pad - left > 0 do
+            l.push(part(text.repeat(" ", pad - left)))
+        end
+        out.push(l)
+    end
+    ret out
+end
+
+# the cells a row of a table needs in each column, set on one line
+fun natural(cells: [][]view.part, ws: []num) do
+    for k, ps in cells do
+        var w: num = 0
+        for p in ps do
+            w = w + view.measure(p.text)
+        end
+        if k > ws.len do
+            ws.push(3)
+        end
+        if w > ws[k] do
+            ws[k] = w
+        end
+    end
+end
+
+# the widths of a table's columns: as wide as each needs, and the widest made narrower
+# until they fit the room there is, none narrower than 3
+fun widths(head: [][]view.part, body: [][][]view.part, room_for: num, gap: num) []num do
+    var ws: []num = []
+    natural(head, ws)
+    for r in body do
+        natural(r, ws)
+    end
+    var total: num = (ws.len - 1) * gap
+    for w in ws do
+        total = total + w
+    end
+    for total > room_for do
+        var widest: num = 1
+        for k, w in ws do
+            if w > ws[widest] do
+                widest = k
+            end
+        end
+        if ws[widest] <= 3 do
+            brk
+        end
+        ws[widest] = ws[widest] - 1
+        total      = total - 1
+    end
+    ret ws
+end
+
+# a row of a table: each cell set in its column, the row as many lines as its tallest cell
+fun table_row(cells: [][]view.part, ws: []num, aligns: []str, at: place, first: bool, bold: bool, out: []view.row) do
+    var set:  [][][]view.part = []
+    var tall: num             = 1
+    for k, w in ws do
+        var ps: []view.part = []
+        if k <= cells.len do
+            for p in cells[k] do
+                if bold do
+                    p.bold = true
+                end
+                ps.push(p)
+            end
+        end
+        var align: str = "left"
+        if k <= aligns.len do
+            align = aligns[k]
+        end
+        var ls: [][]view.part = cell_lines(ps, w, align)
+        if ls.len > tall do
+            tall = ls.len
+        end
+        set.push(ls)
+    end
+    for n in 1..tall do
+        var line: []view.part = at.rest
+        if first and n == 1 do
+            line = at.first
+        end
+        line = join(line, [])
+        for k, ls in set do
+            if k > 1 do
+                line.push(part(" │ ", "muted"))
+            end
+            if n <= ls.len do
+                for p in ls[n] do
+                    line.push(p)
+                end
+            end
+            or do
+                line.push(part(text.repeat(" ", ws[k])))
+            end
+        end
+        out.push(view.row{ parts: line })
+    end
+end
+
+fun table(b: block.block, at: place, out: []view.row) do
+    var head: [][]view.part = []
+    for c in b.head do
+        head.push(parts(inline.spans(c)))
+    end
+    var body: [][][]view.part = []
+    for r in b.rows do
+        var cells: [][]view.part = []
+        for c in r do
+            cells.push(parts(inline.spans(c)))
+        end
+        body.push(cells)
+    end
+    var ws: []num = widths(head, body, at.width - led(at), 3)
+    table_row(head, ws, b.aligns, at, true, true, out)
+    var under: []view.part = join(at.rest, [])
+    for k, w in ws do
+        if k > 1 do
+            under.push(part("─┼─", "muted"))
+        end
+        under.push(part(text.repeat("─", w), "muted"))
+    end
+    out.push(view.row{ parts: under })
+    for cells in body do
+        table_row(cells, ws, b.aligns, at, false, false, out)
+    end
+end
+
+fun html(b: block.block, at: place, out: []view.row) do
+    var first: []view.part = at.first
+    for line in text.split(b.text, "\n") do
+        rows(view.wrap([part(line, "muted")], room(at.width), first, at.rest), out)
+        first = at.rest
+    end
+end
+
+# set blocks in a place, a blank line between each but in a tight list
+fun blocks(bs: []block.block, at: place, tight: bool, out: []view.row) do
+    for k, b in bs do
+        var here: place = place{ first: at.rest, rest: at.rest, width: at.width, depth: at.depth }
+        if k == 1 do
+            here.first = at.first
+        end
+        or not tight do
+            out.push(view.row{ parts: trimmed(at.rest) })
+        end
+        if b.kind == "paragraph" do
+            rows(view.wrap(parts(inline.spans(b.text)), room(here.width), here.first, here.rest), out)
+        end
+        or b.kind == "heading" do
+            heading(b, here, out)
+        end
+        or b.kind == "code" do
+            code(b, here, out)
+        end
+        or b.kind == "quote" do
+            quote(b, here, out)
+        end
+        or b.kind == "list" do
+            list(b, here, out)
+        end
+        or b.kind == "rule" do
+            rule(here, out)
+        end
+        or b.kind == "table" do
+            table(b, here, out)
+        end
+        or b.kind == "html" do
+            html(b, here, out)
+        end
+    end
+end
+
+# a document's text set as rows at a width
+fun render(t: str, width: num) []view.row do
+    var out: []view.row = []
+    blocks(block.document(t), place{ width: width }, false, out)
+    ret out
+end

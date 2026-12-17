@@ -1,0 +1,38 @@
+> start
+> open notes.md
+> run markdown.preview
+show markdown.preview.1
+view markdown.preview.1 "Preview notes.md" beside width 80
+  row Notes/keyword+bold
+  row ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━/keyword
+  row ""
+  row "Some " bold+bold " text and " code/string .
+  row ""
+  row "│ "/muted "• "/muted "a " link/function+underline " (https://example.com)"/muted
+  row "│ "/muted "[x] "/added done
+> resize markdown.preview.1 24
+view markdown.preview.1 "Preview notes.md" beside width 24
+  row Notes/keyword+bold
+  row ━━━━━━━━━━━━━━━━━━━━━━━━/keyword
+  row ""
+  row "Some " bold+bold " text and " code/string .
+  row ""
+  row "│ "/muted "• "/muted "a " link/function+underline
+  row "│ "/muted "  " (https://example.com/muted
+  row "│ "/muted "  " )/muted
+  row "│ "/muted "[x] "/added done
+> edit notes.md
+view markdown.preview.1 "Preview notes.md" beside width 24
+  row Notes/keyword+bold
+  row ━━━━━━━━━━━━━━━━━━━━━━━━/keyword
+  row ""
+  row Changed.
+text notes.md
+| # Notes
+|
+| Changed.
+> run markdown.preview
+show markdown.preview.1
+> open plain.txt
+> run markdown.preview
+warn "the document being worked on is not Markdown"
