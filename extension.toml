@@ -1,6 +1,6 @@
 id      = "markdown"
 name    = "Markdown"
-version = "0.1.0"
+version = "0.2.0"
 about   = "Markdown: coloring, the language server and format"
 mide    = "0.3.0"
 api     = 1
