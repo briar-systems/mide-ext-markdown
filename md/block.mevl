@@ -39,8 +39,8 @@ fun is_blank(line: str) bool do
 end
 
 # the blanks a line starts with, a tab to the next stop of 4
-fun indent(line: str) num do
-    var n: num = 0
+fun indent(line: str) int do
+    var n: int = 0
     for c in line do
         if c == " " do
             n = n + 1
@@ -62,7 +62,7 @@ fun untab(line: str) str do
     for i <= line.len and (line[i] == " " or line[i] == "\t") do
         i = i + 1
     end
-    if text.find(line[1..i - 1], "\t") == nil do
+    if text.find(line[1..i - 1], "\t") == 0 do
         ret line
     end
     ret text.repeat(" ", indent(line)) + line[i..]
@@ -99,7 +99,7 @@ fun fence(line: str) str do
         ret ""
     end
     # a fence of backticks has none in its word
-    if b[1] == "`" and text.find(b[n + 1..], "`") != nil do
+    if b[1] == "`" and text.find(b[n + 1..], "`") != 0 do
         ret ""
     end
     ret b[1..n]
@@ -200,7 +200,7 @@ end
 
 # a quote's line with its > and the blank after it taken off
 fun unquote(line: str) str do
-    var at: num = text.find(line, ">")
+    var at: int = text.find(line, ">")
     var r:  str = line[at + 1..]
     if r != "" and r[1] == " " do
         ret r[2..]
@@ -253,7 +253,7 @@ end
 # whether a line is a table's delimiter row, as |---|:--:|
 fun is_delims(line: str) bool do
     var b: str = bare(line)
-    if b == "" or text.find(b, "-") == nil do
+    if b == "" or text.find(b, "-") == 0 do
         ret false
     end
     for c in b do
@@ -261,7 +261,7 @@ fun is_delims(line: str) bool do
             ret false
         end
     end
-    ret text.find(b, "|") != nil or text.find(b, "--") != nil
+    ret text.find(b, "|") != 0 or text.find(b, "--") != 0
 end
 
 # a table row's cells, split at each | not escaped or in code
@@ -362,8 +362,8 @@ fun code_block(r: reader, f: str, info: str) do
     end
     r.at = r.at + 1
     var lang: str = text.trim(info)
-    var sp:   num = text.find(lang, " ")
-    if sp != nil do
+    var sp:   int = text.find(lang, " ")
+    if sp != 0 do
         lang = lang[1..sp - 1]
     end
     r.out.push(block{ kind: "code", text: text.join(body, "\n"), lang: lang })
@@ -463,7 +463,7 @@ fun table(r: reader) do
         b.aligns.push(align_of(c))
     end
     r.at = r.at + 2
-    for r.at <= r.lines.len and not is_blank(r.lines[r.at]) and text.find(r.lines[r.at], "|") != nil do
+    for r.at <= r.lines.len and not is_blank(r.lines[r.at]) and text.find(r.lines[r.at], "|") != 0 do
         b.rows.push(cells(r.lines[r.at]))
         r.at = r.at + 1
     end
@@ -474,7 +474,7 @@ end
 fun html(r: reader) do
     var l: str = r.lines[r.at]
     if text.starts(bare(l), "<!--") do
-        for r.at <= r.lines.len and text.find(r.lines[r.at], "-->") == nil do
+        for r.at <= r.lines.len and text.find(r.lines[r.at], "-->") == 0 do
             r.at = r.at + 1
         end
         r.at = r.at + 1
@@ -494,8 +494,8 @@ fun is_html(line: str) bool do
         ret false
     end
     # an address in <> is a link, not html
-    var e: num = text.find(b, ">")
-    if e != nil and (text.find(b[1..e], ":") != nil or text.find(b[1..e], "@") != nil) do
+    var e: int = text.find(b, ">")
+    if e != 0 and (text.find(b[1..e], ":") != 0 or text.find(b[1..e], "@") != 0) do
         ret false
     end
     ret text.starts(b, "<!--") or b[2] == "/" or text.lower(b[2]) >= "a" and text.lower(b[2]) <= "z"
@@ -556,7 +556,7 @@ fun blocks(ls: []str) []block do
             html(r)
             cnt
         end
-        if r.para.len == 0 and r.at < ls.len and text.find(l, "|") != nil and is_delims(ls[r.at + 1]) do
+        if r.para.len == 0 and r.at < ls.len and text.find(l, "|") != 0 and is_delims(ls[r.at + 1]) do
             table(r)
             cnt
         end

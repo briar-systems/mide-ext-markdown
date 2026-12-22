@@ -67,7 +67,7 @@ end
 
 # set a preview's document at the view's width, once it has one
 fun draw(p: preview) do
-    var w: num = view.width(p.name)
+    var w: int = view.width(p.name)
     if w > 0 do
         view.rows(p.name, layout.render(editor.text(p.path), w))
     end
