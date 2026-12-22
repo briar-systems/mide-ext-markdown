@@ -24,7 +24,7 @@ def look as {
 var PUNCT: str = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`\{|}~"
 
 fun is_punct(c: str) bool do
-    ret c != "" and text.find(PUNCT, c) != nil
+    ret c != "" and text.find(PUNCT, c) != 0
 end
 
 fun is_blank(c: str) bool do
@@ -51,9 +51,9 @@ fun put(out: []span, t: str, l: look) do
 end
 
 # the run of one character from a place
-fun run_of(s: str, at: num) num do
+fun run_of(s: str, at: int) int do
     var c: str = s[at]
-    var n: num = 0
+    var n: int = 0
     for at + n <= s.len and s[at + n] == c do
         n = n + 1
     end
@@ -61,12 +61,12 @@ fun run_of(s: str, at: num) num do
 end
 
 # where a code span opened by a run of backticks at a place closes, the first of the
-# closing run, or nil
-fun code_close(s: str, at: num, n: num) num do
-    var i: num = at + n
+# closing run, or 0
+fun code_close(s: str, at: int, n: int) int do
+    var i: int = at + n
     for i <= s.len do
         if s[i] == "`" do
-            var k: num = run_of(s, i)
+            var k: int = run_of(s, i)
             if k == n do
                 ret i
             end
@@ -76,14 +76,14 @@ fun code_close(s: str, at: num, n: num) num do
             i = i + 1
         end
     end
-    ret nil
+    ret 0
 end
 
 # the place of the bracket that closes one opened at a place, brackets nested and code
-# skipped, or nil
-fun bracket_close(s: str, at: num) num do
-    var depth: num = 0
-    var i:     num = at
+# skipped, or 0
+fun bracket_close(s: str, at: int) int do
+    var depth: int = 0
+    var i:     int = at
     for i <= s.len do
         var c: str = s[i]
         if c == "\\" do
@@ -91,9 +91,9 @@ fun bracket_close(s: str, at: num) num do
             cnt
         end
         if c == "`" do
-            var n: num = run_of(s, i)
-            var e: num = code_close(s, i, n)
-            if e != nil do
+            var n: int = run_of(s, i)
+            var e: int = code_close(s, i, n)
+            if e != 0 do
                 i = e + n
                 cnt
             end
@@ -111,35 +111,35 @@ fun bracket_close(s: str, at: num) num do
         end
         i = i + 1
     end
-    ret nil
+    ret 0
 end
 
 # a link's destination after its text: (target "title"), the place past it, or nil
 def dest as {
     target: str
-    past:   num
+    past:   int
 }
 
-fun dest_at(s: str, at: num) dest do
+fun dest_at(s: str, at: int) dest do
     if at > s.len or s[at] != "(" do
         ret nil
     end
-    var i: num = at + 1
+    var i: int = at + 1
     for i <= s.len and s[i] == " " do
         i = i + 1
     end
     var target: str = ""
     if i <= s.len and s[i] == "<" do
-        var e: num = text.find(s, ">", i)
-        if e == nil do
+        var e: int = text.find(s, ">", i)
+        if e == 0 do
             ret nil
         end
         target = s[i + 1..e - 1]
         i = e + 1
     end
     or do
-        var depth: num = 0
-        var from:  num = i
+        var depth: int = 0
+        var from:  int = i
         for i <= s.len do
             var c: str = s[i]
             if c == " " or c == ")" and depth == 0 do
@@ -158,8 +158,8 @@ fun dest_at(s: str, at: num) dest do
     # a title is read past and not shown
     for i <= s.len and s[i] != ")" do
         if s[i] == "\"" or s[i] == "'" do
-            var e: num = text.find(s, s[i], i + 1)
-            if e == nil do
+            var e: int = text.find(s, s[i], i + 1)
+            if e == 0 do
                 ret nil
             end
             i = e + 1
@@ -174,11 +174,11 @@ fun dest_at(s: str, at: num) dest do
     ret dest{ target: target, past: i + 1 }
 end
 
-# where a run of a delimiter opened at a place closes it, or nil: a closing run as long,
+# where a run of a delimiter opened at a place closes it, or 0: a closing run as long,
 # not after a blank, and for _ not inside a word
-fun delim_close(s: str, at: num, d: str) num do
-    var n: num = d.len
-    var i: num = at + n
+fun delim_close(s: str, at: int, d: str) int do
+    var n: int = d.len
+    var i: int = at + n
     for i + n - 1 <= s.len do
         var c: str = s[i]
         if c == "\\" do
@@ -186,9 +186,9 @@ fun delim_close(s: str, at: num, d: str) num do
             cnt
         end
         if c == "`" do
-            var k: num = run_of(s, i)
-            var e: num = code_close(s, i, k)
-            if e != nil do
+            var k: int = run_of(s, i)
+            var e: int = code_close(s, i, k)
+            if e != 0 do
                 i = e + k
                 cnt
             end
@@ -196,14 +196,14 @@ fun delim_close(s: str, at: num, d: str) num do
             cnt
         end
         if c == "[" do
-            var e: num = bracket_close(s, i)
-            if e != nil do
+            var e: int = bracket_close(s, i)
+            if e != 0 do
                 i = e + 1
                 cnt
             end
         end
         if c == d[1] do
-            var k: num = run_of(s, i)
+            var k: int = run_of(s, i)
             # a run of the same mark as long, or the inner part of a longer one that holds
             # this and another inside it, as ***both*** does
             if i > at + n and not is_blank(s[i - 1]) and (k == n or k == 3 and n < 3) do
@@ -221,12 +221,12 @@ fun delim_close(s: str, at: num, d: str) num do
         end
         i = i + 1
     end
-    ret nil
+    ret 0
 end
 
 # whether a run of a delimiter at a place opens: not before a blank, and for _ not inside
 # a word
-fun opens(s: str, at: num, n: num) bool do
+fun opens(s: str, at: int, n: int) bool do
     if at + n > s.len or is_blank(s[at + n]) do
         ret false
     end
@@ -238,13 +238,13 @@ end
 
 # whether a text is an address a link may take as it stands, in <>
 fun is_auto(t: str) bool do
-    ret text.find(t, " ") == nil and (text.starts(t, "http://") or text.starts(t, "https://") or text.starts(t, "mailto:") or text.find(t, "@") != nil)
+    ret text.find(t, " ") == 0 and (text.starts(t, "http://") or text.starts(t, "https://") or text.starts(t, "mailto:") or text.find(t, "@") != 0)
 end
 
 # read text into spans, each in the look it is set in
 fun read(s: str, l: look, out: []span) do
     var plain: str = ""
-    var i:     num = 1
+    var i:     int = 1
     for i <= s.len do
         var c: str = s[i]
         if c == "\\" and i < s.len and is_punct(s[i + 1]) do
@@ -272,9 +272,9 @@ fun read(s: str, l: look, out: []span) do
             cnt
         end
         if c == "`" do
-            var n: num = run_of(s, i)
-            var e: num = code_close(s, i, n)
-            if e != nil do
+            var n: int = run_of(s, i)
+            var e: int = code_close(s, i, n)
+            if e != 0 do
                 put(out, plain, l)
                 plain = ""
                 var code: str = text.replace(s[i + n..e - 1], "\n", " ")
@@ -291,8 +291,8 @@ fun read(s: str, l: look, out: []span) do
             cnt
         end
         if c == "!" and i < s.len and s[i + 1] == "[" do
-            var e: num = bracket_close(s, i + 1)
-            if e != nil do
+            var e: int = bracket_close(s, i + 1)
+            if e != 0 do
                 var d: dest = dest_at(s, e + 1)
                 if d != nil do
                     put(out, plain, l)
@@ -304,8 +304,8 @@ fun read(s: str, l: look, out: []span) do
             end
         end
         if c == "[" and l.link == "" do
-            var e: num = bracket_close(s, i)
-            if e != nil do
+            var e: int = bracket_close(s, i)
+            if e != 0 do
                 var d: dest = dest_at(s, e + 1)
                 if d != nil do
                     put(out, plain, l)
@@ -321,8 +321,8 @@ fun read(s: str, l: look, out: []span) do
             end
         end
         if c == "<" and l.link == "" do
-            var e: num = text.find(s, ">", i)
-            if e != nil and is_auto(s[i + 1..e - 1]) do
+            var e: int = text.find(s, ">", i)
+            if e != 0 and is_auto(s[i + 1..e - 1]) do
                 put(out, plain, l)
                 plain = ""
                 var t: str = s[i + 1..e - 1]
@@ -332,7 +332,7 @@ fun read(s: str, l: look, out: []span) do
             end
         end
         if c == "*" or c == "_" or c == "~" do
-            var n: num = run_of(s, i)
+            var n: int = run_of(s, i)
             var d: str = ""
             if c == "~" and n == 2 do
                 d = "~~"
@@ -344,8 +344,8 @@ fun read(s: str, l: look, out: []span) do
                 d = s[i..i + n - 1]
             end
             if d != "" and opens(s, i, d.len) do
-                var e: num = delim_close(s, i, d)
-                if e != nil do
+                var e: int = delim_close(s, i, d)
+                if e != 0 do
                     put(out, plain, l)
                     plain = ""
                     var inner: look = look{ bold: l.bold, italic: l.italic, strike: l.strike, link: l.link }

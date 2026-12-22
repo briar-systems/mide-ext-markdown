@@ -14,12 +14,12 @@ fun text_of(rows: []view.row) str do
     ret out
 end
 
-fun at(t: str, w: num) str do
+fun at(t: str, w: int) str do
     ret text_of(layout.render(t, w))
 end
 
 # the parts of the first row that say a text, with their look
-fun look(t: str, w: num, row: num, said: str) str do
+fun look(t: str, w: int, row: int, said: str) str do
     var rows: []view.row = layout.render(t, w)
     for p in rows[row].parts do
         if p.text == said do

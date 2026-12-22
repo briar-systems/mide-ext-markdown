@@ -8,7 +8,7 @@ It may start: marksman, prettier. mide names these when it asks before installin
 
 "Markdown: Preview" opens the document being worked on rendered, in a view beside it, and follows it as it is edited: headings, emphasis, code, links with their targets, quotes, lists and tasks to any depth, rules, tables laid out to the view's width, and fenced code colored by its language as mide colors it. An image shows as its alt text and path. Everything is set again as the view is resized.
 
-It needs mide 0.5.0 or later.
+It needs mide 0.12.0 or later.
 
 ## Installing
 

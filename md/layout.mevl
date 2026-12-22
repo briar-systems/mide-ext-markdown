@@ -19,8 +19,8 @@ var CODE: str = "  "  # what a code block is set in by
 def place as {
     first: []view.part
     rest:  []view.part
-    width: num
-    depth: num  # how many lists hold it
+    width: int
+    depth: int  # how many lists hold it
 }
 
 fun part(t: str, tone: str = "") view.part do
@@ -58,9 +58,9 @@ fun trimmed(lead: []view.part) []view.part do
 end
 
 # the cells the leads of a place take, the wider of its first line's and the rest's
-fun led(at: place) num do
-    var a: num = 0
-    var b: num = 0
+fun led(at: place) int do
+    var a: int = 0
+    var b: int = 0
     for p in at.first do
         a = a + view.measure(p.text)
     end
@@ -77,7 +77,7 @@ end
 # and an image as its alt text and its path
 fun parts(ss: []inline.span) []view.part do
     var out: []view.part = []
-    var i:   num         = 1
+    var i:   int         = 1
     for i <= ss.len do
         var s: inline.span = ss[i]
         if s.image != "" do
@@ -106,7 +106,7 @@ fun parts(ss: []inline.span) []view.part do
         end
         if s.link != "" and next != s.link do
             var shown: str = ""
-            var k:     num = i
+            var k:     int = i
             for k >= 1 and ss[k].link == s.link do
                 shown = ss[k].text + shown
                 k     = k - 1
@@ -127,7 +127,7 @@ fun rows(lines: [][]view.part, out: []view.row) do
     end
 end
 
-fun room(w: num) num do
+fun room(w: int) int do
     if w < 1 do
         ret 1
     end
@@ -174,7 +174,7 @@ fun quote(b: block.block, at: place, out: []view.row) do
 end
 
 # the marker of each item of a list, all as wide as the widest
-fun markers(b: block.block, depth: num) []str do
+fun markers(b: block.block, depth: int) []str do
     var out: []str = []
     if not b.ordered do
         for it in b.items do
@@ -214,7 +214,7 @@ fun list(b: block.block, at: place, out: []view.row) do
         or it.task != "" do
             mark.push(part("[ ] ", "muted"))
         end
-        var hang: num = 0
+        var hang: int = 0
         for p in mark do
             hang = hang + view.measure(p.text)
         end
@@ -231,15 +231,15 @@ fun rule(at: place, out: []view.row) do
 end
 
 # a cell's parts set in a column's width, each line padded to it by its alignment
-fun cell_lines(ps: []view.part, width: num, align: str) [][]view.part do
+fun cell_lines(ps: []view.part, width: int, align: str) [][]view.part do
     var out: [][]view.part = []
     for line in view.wrap(ps, width) do
-        var used: num = 0
+        var used: int = 0
         for p in line do
             used = used + view.measure(p.text)
         end
-        var pad:  num = width - used
-        var left: num = 0
+        var pad:  int = width - used
+        var left: int = 0
         if align == "right" do
             left = pad
         end
@@ -262,9 +262,9 @@ fun cell_lines(ps: []view.part, width: num, align: str) [][]view.part do
 end
 
 # the cells a row of a table needs in each column, set on one line
-fun natural(cells: [][]view.part, ws: []num) do
+fun natural(cells: [][]view.part, ws: []int) do
     for k, ps in cells do
-        var w: num = 0
+        var w: int = 0
         for p in ps do
             w = w + view.measure(p.text)
         end
@@ -279,18 +279,18 @@ end
 
 # the widths of a table's columns: as wide as each needs, and the widest made narrower
 # until they fit the room there is, none narrower than 3
-fun widths(head: [][]view.part, body: [][][]view.part, room_for: num, gap: num) []num do
-    var ws: []num = []
+fun widths(head: [][]view.part, body: [][][]view.part, room_for: int, gap: int) []int do
+    var ws: []int = []
     natural(head, ws)
     for r in body do
         natural(r, ws)
     end
-    var total: num = (ws.len - 1) * gap
+    var total: int = (ws.len - 1) * gap
     for w in ws do
         total = total + w
     end
     for total > room_for do
-        var widest: num = 1
+        var widest: int = 1
         for k, w in ws do
             if w > ws[widest] do
                 widest = k
@@ -306,9 +306,9 @@ fun widths(head: [][]view.part, body: [][][]view.part, room_for: num, gap: num) 
 end
 
 # a row of a table: each cell set in its column, the row as many lines as its tallest cell
-fun table_row(cells: [][]view.part, ws: []num, aligns: []str, at: place, first: bool, bold: bool, out: []view.row) do
+fun table_row(cells: [][]view.part, ws: []int, aligns: []str, at: place, first: bool, bold: bool, out: []view.row) do
     var set:  [][][]view.part = []
-    var tall: num             = 1
+    var tall: int             = 1
     for k, w in ws do
         var ps: []view.part = []
         if k <= cells.len do
@@ -365,7 +365,7 @@ fun table(b: block.block, at: place, out: []view.row) do
         end
         body.push(cells)
     end
-    var ws: []num = widths(head, body, at.width - led(at), 3)
+    var ws: []int = widths(head, body, at.width - led(at), 3)
     table_row(head, ws, b.aligns, at, true, true, out)
     var under: []view.part = join(at.rest, [])
     for k, w in ws do
@@ -426,7 +426,7 @@ fun blocks(bs: []block.block, at: place, tight: bool, out: []view.row) do
 end
 
 # a document's text set as rows at a width
-fun render(t: str, width: num) []view.row do
+fun render(t: str, width: int) []view.row do
     var out: []view.row = []
     blocks(block.document(t), place{ width: width }, false, out)
     ret out
